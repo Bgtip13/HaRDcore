@@ -15,7 +15,7 @@ function AuthGate({children}:{children:ReactNode}) {
     const activeLabel = pathname.startsWith("/payslips/") ? "Slip Gaji" : labels[pathname]??"Workspace";
     return <DashboardShell active={activeLabel}>{children}</DashboardShell>;
   }
-  return <main className="login-page"><div className="login-card"><div className="brand login-brand"><div className="brand-mark">H</div><div className="brand-name">HaRDcore</div></div><p className="subtitle">Memeriksa sesi akun...</p></div></main>;
+  return <main className="login-page"><div className="login-card"><div className="brand login-brand"><div className="brand-mark">H</div><div className="brand-name">HaRDcore</div></div><p className="subtitle"><span className="spinner"/>Memeriksa sesi akun...</p></div></main>;
 }
 export function Providers({children}:{children:ReactNode}) {
   const [client] = useState(() => new ConvexReactClient(process.env.NEXT_PUBLIC_CONVEX_URL || "https://example.convex.cloud"));

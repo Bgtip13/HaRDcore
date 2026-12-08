@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useQuery } from "convex/react";
 import { CalendarDays, FileText, Users, Wallet } from "lucide-react";
 import { api } from "../../convex/_generated/api";
+import { Skeleton } from "@/components/skeleton";
 
 const idr = (n: number) => new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(n);
 const compact = (n: number) => (n >= 1e9 ? `${+(n / 1e9).toFixed(1)} M` : n >= 1e6 ? `${+(n / 1e6).toFixed(1)} jt` : n >= 1e3 ? `${Math.round(n / 1e3)} rb` : String(n));
@@ -11,12 +12,12 @@ const PALETTE = ["#2563eb", "#10b981", "#f59e0b", "#94a3b8", "#8b5cf6"];
 type Period = { periodKey: string; net: number; deductions: number };
 type Tone = "blue" | "green" | "amber";
 
-function Metric({ title, value, foot, icon: Icon, tone = "blue" }: { title: string; value: string; foot: string; icon: typeof Users; tone?: Tone }) {
+function Metric({ title, value, foot, icon: Icon, tone = "blue", loading = false }: { title: string; value: string; foot: string; icon: typeof Users; tone?: Tone; loading?: boolean }) {
   return (
     <section className="metric-card">
       <div className="metric-top"><span>{title}</span><span className={`metric-icon ${tone}`}><Icon size={16} /></span></div>
-      <div className="metric-value">{value}</div>
-      <div className="metric-foot">{foot}</div>
+      <div className="metric-value">{loading ? <Skeleton h={28} w="65%" /> : value}</div>
+      <div className="metric-foot">{loading ? <Skeleton h={11} w="45%" /> : foot}</div>
     </section>
   );
 }
@@ -84,6 +85,7 @@ export function Dashboard() {
   const totalSlips = (data?.slips.sent ?? 0) + (data?.slips.queued ?? 0) + (data?.slips.failed ?? 0);
   const periods: Period[] = data?.periods ?? [];
   const parts: { name: string; count: number }[] = data?.statusComposition ?? [];
+  const loading = data === undefined;
   const absences = data ? data.attendance.alpha + data.attendance.sick + data.attendance.permission : 0;
 
   return (
@@ -98,10 +100,10 @@ export function Dashboard() {
       </div>
 
       <div className="metrics">
-        <Metric title="Karyawan aktif" value={data ? String(data.employeeCount) : "—"} foot="Dari data master karyawan" icon={Users} />
-        <Metric title="Total gaji bersih (THP)" value={data?.latest ? idr(data.latest.totals.net) : "—"} foot={data?.latest ? `Periode ${data.latest.periodKey}` : "Belum dihitung"} icon={Wallet} tone="green" />
-        <Metric title="Ketidakhadiran" value={data ? String(absences) : "—"} foot={data ? `${data.attendance.alpha} alfa · ${data.attendance.sick} sakit · ${data.attendance.permission} izin` : "Rekap absensi"} icon={CalendarDays} tone="amber" />
-        <Metric title="Slip terkirim" value={data ? `${data.slips.sent}/${totalSlips}` : "—"} foot={data ? `${data.slips.failed} gagal · ${data.slips.queued} menunggu` : "Status distribusi slip"} icon={FileText} />
+        <Metric loading={loading} title="Karyawan aktif" value={data ? String(data.employeeCount) : "—"} foot="Dari data master karyawan" icon={Users} />
+        <Metric loading={loading} title="Total gaji bersih (THP)" value={data?.latest ? idr(data.latest.totals.net) : "—"} foot={data?.latest ? `Periode ${data.latest.periodKey}` : "Belum dihitung"} icon={Wallet} tone="green" />
+        <Metric loading={loading} title="Ketidakhadiran" value={data ? String(absences) : "—"} foot={data ? `${data.attendance.alpha} alfa · ${data.attendance.sick} sakit · ${data.attendance.permission} izin` : "Rekap absensi"} icon={CalendarDays} tone="amber" />
+        <Metric loading={loading} title="Slip terkirim" value={data ? `${data.slips.sent}/${totalSlips}` : "—"} foot={data ? `${data.slips.failed} gagal · ${data.slips.queued} menunggu` : "Status distribusi slip"} icon={FileText} />
       </div>
 
       <div className="dashboard-grid">
@@ -110,11 +112,11 @@ export function Dashboard() {
             <div><div className="panel-title">Tren Payroll</div><div className="panel-caption">Gaji bersih dan potongan · 6 periode terakhir</div></div>
             <div className="legend"><span><i className="dot" />Gaji bersih</span><span><i className="dot gray" />Potongan</span></div>
           </div>
-          {periods.length ? <div className="chart-scroll"><TrendChart periods={periods} /></div> : <div className="empty-state">Grafik akan muncul setelah payroll pertama dihitung.</div>}
+          {loading ? <Skeleton h={220} r={10} /> : periods.length ? <div className="chart-scroll"><TrendChart periods={periods} /></div> : <div className="empty-state">Grafik akan muncul setelah payroll pertama dihitung.</div>}
         </section>
         <section className="panel">
           <div className="panel-heading"><div><div className="panel-title">Komposisi Karyawan</div><div className="panel-caption">Berdasarkan status kepegawaian</div></div></div>
-          {parts.length && data ? (
+          {loading ? <Skeleton h={140} r={10} /> : parts.length && data ? (
             <div className="donut-wrap">
               <Donut parts={parts} total={data.employeeCount} />
               <ul className="donut-legend">
