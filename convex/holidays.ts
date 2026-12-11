@@ -12,7 +12,7 @@ export const list = query({
 });
 
 export const save = mutation({
-  args: { id: v.optional(v.id("holidays")), dateKey: v.string(), name: v.string(), source: v.string(), isWorkingDayOverride: v.optional(v.boolean()) },
+  args: { id: v.optional(v.id("holidays")), dateKey: v.string(), name: v.string(), source: v.string(), isWorkingDayOverride: v.optional(v.boolean()), attendanceCode: v.optional(v.string()), isAnnouncedOff: v.optional(v.boolean()) },
   handler: async (ctx, args) => {
     const { companyId, userId, role } = await requireCompany(ctx);
     requireRole(role, ["owner", "hrd"]);
@@ -21,7 +21,7 @@ export const save = mutation({
     const existing = await ctx.db.query("holidays").withIndex("by_company_date", q => q.eq("companyId", companyId).eq("dateKey", args.dateKey)).first();
     if (existing && existing._id !== args.id) throw new Error("Tanggal libur sudah terdaftar");
     const now = Date.now();
-    const data = { dateKey: args.dateKey, name: args.name.trim(), source: args.source.trim() || "Manual", isWorkingDayOverride: args.isWorkingDayOverride, updatedAt: now };
+    const data = { dateKey: args.dateKey, name: args.name.trim(), source: args.source.trim() || "Manual", isWorkingDayOverride: args.isWorkingDayOverride, attendanceCode: args.attendanceCode?.trim().toUpperCase() || undefined, isAnnouncedOff: args.isAnnouncedOff === true ? true : undefined, updatedAt: now };
     const id = args.id ? args.id : existing?._id;
     if (id) {
       const old = await ctx.db.get(id);

@@ -348,3 +348,17 @@ td:first-child { color: var(--ink); font-weight: 600; }
 .att-right { display: flex; align-items: center; gap: 6px; }
 .att-count { color: var(--muted); font-size: 12.5px; margin-left: auto; }
 @media (max-width: 900px) { .att-row { grid-template-columns: 1fr; gap: 9px; padding: 14px 4px; } }
+
+/* Jadwal sif */
+.schedule-panel{margin-bottom:16px}
+.shift-grid{border-collapse:collapse;font-size:12px;min-width:100%}
+.shift-grid th,.shift-grid td{border:1px solid var(--line);padding:5px 4px;text-align:center;min-width:28px}
+.shift-grid thead th{font-weight:700;color:var(--ink-2)}
+.shift-grid thead th small,.shift-grid tbody th small{display:block;font-weight:500;color:var(--muted);font-size:10px}
+.shift-grid tbody td{font-weight:700;letter-spacing:.5px}
+.shift-grid .sticky-col{position:sticky;left:0;background:var(--surface,#fff);text-align:left;min-width:92px;z-index:1}
+.shift-grid .is-sunday{background:#f1f4f9}
+.shift-grid .is-holiday{background:#fdecee;color:#ad4a55}
+.shift-grid .code-off{color:var(--muted);background:#f6f8fb}
+.shift-grid .code-holiday{background:#fdecee;color:#ad4a55}
+.code-chip{display:inline-block;min-width:28px;text-align:center;padding:2px 6px;border-radius:6px;background:var(--blue-soft);color:var(--blue)}

@@ -5,17 +5,20 @@ import { usePathname, useRouter } from "next/navigation";
 import { useQuery } from "convex/react";
 import { useAuthActions } from "@convex-dev/auth/react";
 import { api } from "../../convex/_generated/api";
-import { Activity, ArrowDownRight, BriefcaseBusiness, CalendarDays, CircleDollarSign, ClipboardList, Clock3, FileText, FileUp, Info, LayoutDashboard, LogOut, Search, Settings, Settings2, TrendingUp, UserCog, Users, Wallet, X } from "lucide-react";
+import { Activity, ArrowDownRight, Building2, CalendarRange, Tags, BriefcaseBusiness, CalendarDays, CircleDollarSign, ClipboardList, Clock3, FileText, FileUp, Info, LayoutDashboard, LogOut, Search, Settings, Settings2, TrendingUp, UserCog, Users, Wallet, X } from "lucide-react";
 import { AppFooter, NbLogo } from "@/components/brand";
 
 type Tone = "green" | "blue" | "orange" | "purple";
 type Icon = typeof Users;
 type NavItem = { name: string; icon: Icon; href: string; tone: Tone };
-type Group = { id: string; label: string; icon: Icon; items: NavItem[] };
+type Group = { id: string; label: string; icon: Icon; items: NavItem[]; direct?: string };
 
 const groups: Group[] = [
-  { id: "ringkasan", label: "Ringkasan", icon: LayoutDashboard, items: [
+  // Dashboard langsung terbuka dengan satu klik (tanpa panel menu).
+  { id: "dashboard", label: "Dashboard", icon: LayoutDashboard, direct: "/", items: [
     { name: "Dashboard", icon: LayoutDashboard, href: "/", tone: "blue" },
+  ] },
+  { id: "ringkasan", label: "Payroll", icon: Wallet, items: [
     { name: "Rekap Payroll", icon: Wallet, href: "/payroll", tone: "green" },
     { name: "Slip Gaji", icon: FileText, href: "/payslips", tone: "green" },
     { name: "Impor Data", icon: FileUp, href: "/import", tone: "orange" },
@@ -23,11 +26,15 @@ const groups: Group[] = [
   { id: "master", label: "Data Master", icon: Users, items: [
     { name: "Data Karyawan", icon: Users, href: "/master/employees", tone: "blue" },
     { name: "Data Jabatan", icon: BriefcaseBusiness, href: "/master/positions", tone: "blue" },
+    { name: "Data Bagian", icon: Building2, href: "/master/departments", tone: "blue" },
+    { name: "Kode Absensi", icon: Tags, href: "/master/attendance-codes", tone: "purple" },
     { name: "Aturan Status", icon: Settings2, href: "/master/statuses", tone: "orange" },
     { name: "Riwayat Pajak Sebelumnya", icon: FileText, href: "/master/tax-history", tone: "orange" },
     { name: "Kalender Hari Libur", icon: CalendarDays, href: "/master/holidays", tone: "purple" },
   ] },
   { id: "transaksi", label: "Transaksi", icon: ClipboardList, items: [
+    { name: "Jadwal Sif", icon: CalendarRange, href: "/schedule", tone: "purple" },
+    { name: "Cuti & Absensi Bulanan", icon: CalendarRange, href: "/leave", tone: "purple" },
     { name: "Input Absensi", icon: CalendarDays, href: "/transactions/attendance", tone: "green" },
     { name: "Insentif & Bonus", icon: TrendingUp, href: "/transactions/incentives", tone: "green" },
     { name: "Input Lembur", icon: Clock3, href: "/transactions/overtime", tone: "green" },
@@ -104,7 +111,7 @@ export function DashboardShell({ children, active = "Dashboard" }: { children: R
       <div className="app-body">
         <nav className="rail" aria-label="Navigasi utama">
           {groups.map((g) => (
-            <button key={g.id} type="button" className={`rail-btn ${activeGroup === g.id ? "active" : ""} ${openId === g.id ? "open" : ""}`} data-tip={g.label} aria-label={g.label} aria-expanded={openId === g.id} onClick={() => setOpenId(openId === g.id ? null : g.id)}>
+            <button key={g.id} type="button" className={`rail-btn ${activeGroup === g.id ? "active" : ""} ${openId === g.id ? "open" : ""}`} data-tip={g.label} aria-label={g.label} aria-expanded={openId === g.id} onClick={() => (g.direct ? go(g.direct) : setOpenId(openId === g.id ? null : g.id))}>
               <g.icon size={22} strokeWidth={1.8} />
             </button>
           ))}

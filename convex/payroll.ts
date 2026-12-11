@@ -26,6 +26,7 @@ export const calculatePeriod = mutation({
     const taxYear = periodDate.getUTCFullYear();
     
     if (taxConfig.mode === "automatic" && !taxConfig.terBands) throw new Error("Tabel TER kategori A/B/C belum dikonfigurasi. Gunakan mode manual sampai tabel resmi dimasukkan.");
+    const codeRules=new Map((await ctx.db.query("attendanceCodes").withIndex("by_company",q=>q.eq("companyId",companyId)).collect()).map(c=>[c.code,c.deduction as string]));
     let grossTotal=0,deductionTotal=0,netTotal=0,count=0;
     const periodId=existing?existing._id:await ctx.db.insert("payrollPeriods",{companyId,periodKey:args.periodKey,startDate:args.startDate,endDate:args.endDate,status:"draft",totals:{gross:0,deductions:0,net:0,employees:0},createdBy:userId,createdAt:Date.now(),updatedAt:Date.now()});
     for(const employee of employees){
@@ -41,10 +42,12 @@ export const calculatePeriod = mutation({
       const daily=allowed?.dailyWage===false?0:(position?.dailyWage??0);
       const allowance=(allowed?.positionAllowance===false?0:(position?.positionAllowance??0))+(allowed?.tenureAllowance===false?0:(position?.tenureAllowance??0))+(allowed?.functionalAllowance===false?0:(position?.functionalAllowance??0))+(allowed?.mealAllowance===false?0:(position?.mealAllowance??0))+(allowed?.transportAllowance===false?0:(position?.transportAllowance??0))+(allowed?.communicationAllowance===false?0:(position?.communicationAllowance??0));
       const attendance=await ctx.db.query("attendance").withIndex("by_company_date",q=>q.eq("companyId",companyId)).filter(q=>q.and(q.gte(q.field("dateKey"),new Date(args.startDate+7*60*60*1000).toISOString().slice(0,10)),q.lte(q.field("dateKey"),employeePeriodEndKey),q.eq(q.field("employeeId"),employee._id))).collect();
+      // Rekaman berkode (F/E/M, O, T, I, ...) mengikuti aturan potongan di master Kode Absensi.
+      const ruleOf=(x:any):string=>{if(x.code){const def=codeRules.get(x.code);if(def)return def;}return x.status==="alpha"?"alpha":x.status==="sick"?(x.note?.trim()?"none":"sickWithoutNote"):x.status==="permission"?"permission":"none";};
       const counts={
-        alpha:attendance.filter(x=>x.status==="alpha").length,
-        sickWithoutNote:attendance.filter(x=>x.status==="sick"&&!x.note?.trim()).length,
-        permission:attendance.filter(x=>x.status==="permission").length,
+        alpha:attendance.filter(x=>ruleOf(x)==="alpha").length,
+        sickWithoutNote:attendance.filter(x=>ruleOf(x)==="sickWithoutNote").length,
+        permission:attendance.filter(x=>ruleOf(x)==="permission").length,
       };
       const attendanceDeduction=daily>0?0:counts.alpha*company.deductionRules.alpha+counts.sickWithoutNote*company.deductionRules.sickWithoutNote+counts.permission*company.deductionRules.permission;
       const incentiveRows=await ctx.db.query("incentives").withIndex("by_company_date",q=>q.eq("companyId",companyId)).filter(q=>q.and(q.gte(q.field("date"),args.startDate),q.lte(q.field("date"),employeePeriodEnd),q.eq(q.field("employeeId"),employee._id))).collect();

@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useQuery } from "convex/react";
-import { CalendarDays, FileText, Users, Wallet } from "lucide-react";
+import { CalendarDays, FileText, RefreshCw, UserCheck, UserMinus, Users, Wallet } from "lucide-react";
 import { api } from "../../convex/_generated/api";
 import { Skeleton } from "@/components/skeleton";
 
@@ -104,6 +104,13 @@ export function Dashboard() {
         <Metric loading={loading} title="Total gaji bersih (THP)" value={data?.latest ? idr(data.latest.totals.net) : "—"} foot={data?.latest ? `Periode ${data.latest.periodKey}` : "Belum dihitung"} icon={Wallet} tone="green" />
         <Metric loading={loading} title="Ketidakhadiran" value={data ? String(absences) : "—"} foot={data ? `${data.attendance.alpha} alfa · ${data.attendance.sick} sakit · ${data.attendance.permission} izin` : "Rekap absensi"} icon={CalendarDays} tone="amber" />
         <Metric loading={loading} title="Slip terkirim" value={data ? `${data.slips.sent}/${totalSlips}` : "—"} foot={data ? `${data.slips.failed} gagal · ${data.slips.queued} menunggu` : "Status distribusi slip"} icon={FileText} />
+      </div>
+
+      <div className="metrics">
+        <Metric loading={loading} title="Karyawan PKWTT" value={data ? String(data.workforce.pkwtt) : "—"} foot="Karyawan tetap aktif" icon={UserCheck} tone="green" />
+        <Metric loading={loading} title="Karyawan PKWT" value={data ? String(data.workforce.pkwt) : "—"} foot={data && data.workforce.unclassified ? `${data.workforce.unclassified} belum diisi jenis kontraknya` : "Kontrak waktu tertentu aktif"} icon={Users} />
+        <Metric loading={loading} title="Kontrak habis (kontrak kembali)" value={data ? String(data.workforce.contractEnded) : "—"} foot="Perpanjangan kontrak" icon={RefreshCw} tone="amber" />
+        <Metric loading={loading} title="Pensiun (kontrak baru)" value={data ? String(data.workforce.retired) : "—"} foot="Pensiun, kontrak baru" icon={UserMinus} tone="amber" />
       </div>
 
       <div className="dashboard-grid">
