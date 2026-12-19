@@ -180,7 +180,7 @@ export function ScheduleEditor({ month }: { month: string }) {
                       </th>
                       {data.days.map((d: string, i: number) => {
                         const ov = r.overrides[d]; const locked = lockedSet.has(d); const code = effective(r, i, d);
-                        const on = pick?.departmentId === r.departmentId && pick.dateKey === d;
+                        const on = pick?.departmentId === r.departmentId && pick?.dateKey === d;
                         return (
                           <td key={d} className={holidayByDate.has(d) ? "is-holiday" : weekday(d) === 0 ? "is-sunday" : ""}>
                             <button type="button" disabled={locked || busy} aria-label={`${r.name} tanggal ${d}: ${code || "kosong"}${ov ? " (diubah manual)" : ""}`}
