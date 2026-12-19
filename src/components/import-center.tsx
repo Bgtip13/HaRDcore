@@ -71,7 +71,7 @@ export function ImportCenter() {
       const all:{row:number;status:string;message:string}[]=[];
       for(let start=0;start<rows.length;start+=200){
         const response=await importRows({kind,rows:rows.slice(start,start+200)});
-        all.push(...response.results.map((r:{row:number})=>({...r,row:r.row+start})));
+        all.push(...response.results.map((r: { row: number; status: string; message: string }) => ({ ...r, row: r.row + start })));
       }
       setImportResult({total:all.length,imported:all.filter(x=>x.status==="imported").length,skipped:all.filter(x=>x.status==="skipped").length,failed:all.filter(x=>x.status==="failed").length,results:all});
     } catch(e) { setError(e instanceof Error?e.message:"Impor gagal diproses."); }
