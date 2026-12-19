@@ -89,7 +89,7 @@ export function Dashboard() {
   const absences = data ? data.attendance.alpha + data.attendance.sick + data.attendance.permission : 0;
 
   return (
-    <div className="content">
+    <main className="content flush">
       <div className="page-heading">
         <div>
           <div className="eyebrow">Ringkasan payroll</div>
@@ -155,10 +155,10 @@ export function Dashboard() {
           <div className="action-list">
             <div className="action-item"><i className="action-indicator" /><div><div className="action-title">Periksa data karyawan</div><div className="action-desc">Pastikan jabatan, status, rekening, dan status PPh 21 sudah benar.</div></div></div>
             <div className="action-item"><i className="action-indicator" /><div><div className="action-title">Lengkapi absensi</div><div className="action-desc">Periksa alfa, sakit, dan izin sebelum menghitung payroll.</div></div></div>
-            <div className="action-item"><i className="action-indicator red" /><div><div className="action-title">{data?.latest ? `Periode ${data.latest.periodKey}: ${data.latest.status}` : "Belum ada payroll"}</div><div className="action-desc">Tinjau hasil perhitungan dan kunci hanya setelah semua data terverifikasi.</div></div></div>
+            <div className="action-item"><i className="action-indicator red" /><div><div className="action-title">{data?.latest ? `Periode ${data.latest.periodKey}: ${({ draft: "Draft", review: "Review", approved: "Disetujui", locked: "Terkunci", cancelled: "Dibatalkan" } as Record<string, string>)[data.latest.status] ?? data.latest.status}` : "Belum ada payroll"}</div><div className="action-desc">Tinjau hasil perhitungan dan kunci hanya setelah semua data terverifikasi.</div></div></div>
           </div>
         </section>
       </div>
-    </div>
+    </main>
   );
 }

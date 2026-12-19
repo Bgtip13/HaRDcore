@@ -4,12 +4,12 @@ Gunakan file Excel template sebagai sumber utama. Nama header berikut harus dipe
 
 ## Karyawan
 
-| NIP | Nama Karyawan | Email | Kode Jabatan | Kode Bagian | Tanggal Lahir | Grade | Jenis Kontrak | Akhir Kontrak | Kejadian Kepegawaian | No BPJS Ketenagakerjaan | No BPJS Kesehatan | Jenis Kelamin | Status Kepegawaian | Status PPh21 | Profil PPh21 | Tanggal Masuk | Tanggal Keluar | Nama Bank | Nomor Rekening | Aktif |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| KRY001 | Andi Pratama | andi@contoh.co.id | STF001 | 100100 | 1995-04-17 | 80 | PKWT | 2027-01-05 | Normal | 12345678901 | 0001234567890 | L | Tetap | TK/0 | Pegawai tetap bulanan | 2025-01-06 |  | BCA | 1234567890 | YA |
+| NIP | Nama Karyawan | Email | Kode Jabatan | Status Kepegawaian | Tanggal Masuk | Tanggal Keluar | Status PPh21 | Profil PPh21 | Nama Bank | Nomor Rekening | Aktif |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| KRY001 | Andi Pratama | andi@contoh.co.id | STF001 | Tetap | 2025-01-06 |  | TK/0 | Pegawai tetap bulanan | BCA | 1234567890 | YA |
 
-Kolom wajib: NIP, Nama Karyawan, Tanggal Masuk, Status PPh21, Aktif. Profil PPh21 opsional; pilihan: `Pegawai tetap bulanan` (default), `Pegawai tidak tetap bulanan`, atau `Pegawai tidak tetap harian`.
-Kode Jabatan harus sudah tersedia pada Master Jabatan. Kode Bagian dan Status Kepegawaian juga harus sudah dibuat. Format tanggal YYYY-MM-DD atau DD/MM/YYYY.
+Kolom wajib: NIP, Nama Karyawan, Tanggal Masuk, Status PPh21, Aktif. Profil PPh21 opsional; pilihan: `Pegawai tetap bulanan` (default), `Pegawai tidak tetap dibayar bulanan`, atau `Pegawai tidak tetap dibayar harian`.
+Kode Jabatan harus sudah tersedia pada Master Jabatan. Status Kepegawaian harus sudah tersedia pada Aturan Status. Format tanggal YYYY-MM-DD.
 
 ## Jabatan
 

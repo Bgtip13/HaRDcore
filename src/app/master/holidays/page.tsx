@@ -1,24 +1,104 @@
 "use client";
-import { askConfirm } from "@/lib/dialog";
 import { useState } from "react";
 import { useMutation, useQuery } from "convex/react";
+import { Edit3, Info, Trash2 } from "lucide-react";
 import { api } from "../../../../convex/_generated/api";
-import { CalendarDays, Plus, Trash2, Edit3, X } from "lucide-react";
-const monthNow = new Date().toISOString().slice(0, 7);
-const blank = () => ({ dateKey: new Date().toISOString().slice(0, 10), name: "", source: "Manual", isWorkingDayOverride: undefined as boolean | undefined, attendanceCode: "", isAnnouncedOff: false });
+import { askConfirm, notify } from "@/lib/dialog";
+import { DataTable, exportCsv, type Column } from "@/components/ui/data-table";
+import { FormActions, FormRow, FormSection } from "@/components/ui/form-parts";
+import { FilterBar, ListToolbar, SubTabs } from "@/components/ui/list-parts";
+import { wibDateKey, wibMonthKey } from "@/lib/wib";
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+type Holiday = { _id: string; dateKey: string; name: string; source: string; attendanceCode?: string; isAnnouncedOff?: boolean; isWorkingDayOverride?: boolean };
+type Override = "default" | "holiday" | "working";
+const monthNow = wibMonthKey();
+const blank = () => ({ dateKey: wibDateKey(), name: "", source: "Manual", override: "default" as Override, attendanceCode: "", isAnnouncedOff: false });
+type Form = ReturnType<typeof blank>;
+const OVERRIDE_LABEL = (v?: boolean) => (v === true ? "Tetap masuk" : v === false ? "Libur" : "Default libur");
+const autoCode = (dateKey: string) => (new Date(`${dateKey}T00:00:00Z`).getUTCDay() === 6 ? "S (otomatis)" : "Z (otomatis)");
+
 export default function HolidaysPage() {
   const [month, setMonth] = useState(monthNow);
-  const rows = useQuery(api.holidays.list, { month });
+  const [search, setSearch] = useState("");
+  const all = useQuery(api.holidays.list, { month }) as Holiday[] | undefined;
   const save = useMutation(api.holidays.save);
   const remove = useMutation(api.holidays.remove);
-  const [form, setForm] = useState(blank());
-  const [editId, setEditId] = useState<any>();
-  const [open, setOpen] = useState(false);
-  const [message, setMessage] = useState("");
-  async function submit(event: React.FormEvent) { event.preventDefault(); setMessage(""); try { await save({ ...form, attendanceCode: form.attendanceCode || undefined, isAnnouncedOff: form.isAnnouncedOff || undefined, id: editId }); setOpen(false); setEditId(undefined); setForm(blank()); } catch (error) { setMessage(error instanceof Error ? error.message : "Gagal menyimpan"); } }
-  function edit(row: any) { setForm({ dateKey: row.dateKey, name: row.name, source: row.source, isWorkingDayOverride: row.isWorkingDayOverride ?? false, attendanceCode: row.attendanceCode ?? "", isAnnouncedOff: row.isAnnouncedOff === true }); setEditId(row._id); setOpen(true); }
-  return <main className="content"><div className="page-heading"><div><div className="eyebrow">MASTER DATA</div><h1>Kalender Hari Libur</h1><p className="subtitle">Libur nasional, cuti bersama, ijin, dan libur HUT dibayar. Centang "diliburkan perusahaan" bila karyawan diliburkan dan perlu kompensasi cuti. Data dapat diperbarui manual dari SKB pemerintah.</p></div><button className="primary-button" onClick={() => { setForm(blank()); setEditId(undefined); setOpen(true); }}><Plus size={15}/> Tambah hari libur</button></div>
-    <section className="panel"><div className="list-toolbar"><label className="month-picker"><CalendarDays size={14}/><input type="month" value={month} onChange={e => setMonth(e.target.value)}/></label></div><div className="table-wrap"><table><thead><tr><th>TANGGAL</th><th>NAMA HARI LIBUR</th><th>SUMBER</th><th>KODE</th><th>JENIS</th><th>STATUS HARI KERJA</th><th>AKSI</th></tr></thead><tbody>{rows?.map((row:any)=><tr key={row._id}><td>{row.dateKey}</td><td>{row.name}</td><td>{row.source}</td><td>{row.attendanceCode ?? (new Date(`${row.dateKey}T00:00:00Z`).getUTCDay()===6?"S (otomatis)":"Z (otomatis)")}</td><td>{row.isAnnouncedOff?"Diliburkan perusahaan":"Libur biasa (dibayar)"}</td><td>{row.isWorkingDayOverride===true?"Tetap masuk":row.isWorkingDayOverride===false?"Libur":"Default libur"}</td><td><button className="table-action" onClick={()=>edit(row)}><Edit3 size={13}/></button> <button className="table-action danger" onClick={async()=>{if(await askConfirm("Hapus hari libur ini?"))try{await remove({id:row._id});}catch(error){setMessage(error instanceof Error?error.message:"Gagal menghapus");}}}><Trash2 size={13}/></button></td></tr>)}</tbody></table>{rows?.length===0&&<div className="empty-state">Belum ada hari libur untuk bulan ini. Tambahkan manual atau impor dari Excel.</div>}</div>{message&&<div className="import-note">{message}</div>}</section>
-    {open&&<div className="modal-backdrop"><form className="modal-card" onSubmit={submit}><div className="modal-head"><b>{editId?"Ubah hari libur":"Tambah hari libur"}</b><button type="button" onClick={()=>setOpen(false)}><X size={16}/></button></div><div className="form-grid"><label>Tanggal<input type="date" value={form.dateKey} onChange={e=>setForm({...form,dateKey:e.target.value})} required/></label><label>Nama hari libur<input value={form.name} onChange={e=>setForm({...form,name:e.target.value})} required/></label><label>Sumber<input value={form.source} onChange={e=>setForm({...form,source:e.target.value})} placeholder="SKB 3 Menteri / Manual"/></label><label>Status hari kerja<select value={form.isWorkingDayOverride===true?"working":form.isWorkingDayOverride===false?"holiday":"default"} onChange={e=>setForm({...form,isWorkingDayOverride:e.target.value==="default"?undefined:e.target.value==="working"})}><option value="default">Ikuti default libur</option><option value="holiday">Tetap libur</option><option value="working">Tetap masuk kerja</option></select></label><label style={{gridColumn:"1 / -1",display:"flex",gap:8,alignItems:"center"}}><input type="checkbox" checked={form.isAnnouncedOff} onChange={e=>setForm({...form,isAnnouncedOff:e.target.checked})} style={{width:"auto"}}/> Libur diumumkan perusahaan (karyawan diliburkan): grade 80 usia di bawah 50 th dipotongkan cuti haid dulu, lalu cuti tahun, baru digaji 20%</label><label>Kode absensi<select value={form.attendanceCode} onChange={e=>setForm({...form,attendanceCode:e.target.value})}><option value="">Otomatis (Z, atau S bila hari Sabtu)</option><option value="Z">Z — Libur nasional</option><option value="S">S — Libur nasional hari Sabtu</option><option value="J">J — Libur HUT perusahaan</option><option value="G">G — Cuti bersama</option></select></label></div><button className="primary-button">Simpan hari libur</button></form></div>}
-  </main>;
+
+  const [mode, setMode] = useState<"list" | "form">("list");
+  const [form, setForm] = useState<Form>(blank());
+  const [initial, setInitial] = useState<Form>(blank());
+  const [editId, setEditId] = useState<string>();
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const dirty = mode === "form" && JSON.stringify(form) !== JSON.stringify(initial);
+  const set = <K extends keyof Form>(k: K, v: Form[K]) => setForm((f) => ({ ...f, [k]: v }));
+  const q = search.trim().toLowerCase();
+  const rows = all?.filter((r) => !q || r.name.toLowerCase().includes(q) || r.dateKey.includes(q));
+
+  const columns: Column<Holiday>[] = [
+    { key: "date", header: "Tanggal", value: (r) => r.dateKey, width: 120 },
+    { key: "name", header: "Nama Hari Libur", value: (r) => r.name, render: (r) => <b className="cell-strong">{r.name}</b> },
+    { key: "source", header: "Sumber", value: (r) => r.source },
+    { key: "code", header: "Kode", value: (r) => r.attendanceCode ?? autoCode(r.dateKey) },
+    { key: "kind", header: "Jenis", value: (r) => (r.isAnnouncedOff ? "Diliburkan perusahaan" : "Libur biasa (dibayar)") },
+    { key: "wd", header: "Status Hari Kerja", value: (r) => OVERRIDE_LABEL(r.isWorkingDayOverride) },
+    { key: "act", header: "", sortable: false, noExport: true, width: 84, render: (r) => (
+      <span className="row-actions" onClick={(e) => e.stopPropagation()}>
+        <button className="table-action" aria-label={`Ubah ${r.name}`} onClick={() => edit(r)}><Edit3 size={13} /></button>
+        <button className="table-action danger" aria-label={`Hapus ${r.name}`} onClick={() => del(r)}><Trash2 size={13} /></button>
+      </span>) },
+  ];
+
+  function open(f: Form, id?: string) { setForm(f); setInitial(f); setEditId(id); setError(""); setMode("form"); }
+  // Catatan: status hari kerja yang kosong tetap "default" saat diubah (sebelumnya diam-diam menjadi "Tetap libur").
+  function edit(r: Holiday) { open({ dateKey: r.dateKey, name: r.name, source: r.source, override: r.isWorkingDayOverride === true ? "working" : r.isWorkingDayOverride === false ? "holiday" : "default", attendanceCode: r.attendanceCode ?? "", isAnnouncedOff: r.isAnnouncedOff === true }, r._id); }
+  async function leave() {
+    if (dirty && !(await askConfirm("Perubahan belum disimpan. Tutup formulir tanpa menyimpan?", { confirmLabel: "Tutup", danger: false }))) return;
+    setMode("list");
+  }
+  async function del(r: Holiday) {
+    if (!(await askConfirm(`Hapus hari libur ${r.name} (${r.dateKey})?`))) return;
+    try { await remove({ id: r._id as any }); notify("Hari libur dihapus.", "success"); } catch (e) { notify(e instanceof Error ? e.message : "Gagal menghapus"); }
+  }
+  async function submit(andNew: boolean) {
+    if (!form.dateKey || !form.name.trim()) { setError("Tanggal dan nama hari libur wajib diisi."); return; }
+    setSaving(true); setError("");
+    try {
+      await save({ dateKey: form.dateKey, name: form.name, source: form.source, isWorkingDayOverride: form.override === "default" ? undefined : form.override === "working", attendanceCode: form.attendanceCode || undefined, isAnnouncedOff: form.isAnnouncedOff || undefined, id: editId as any } as any);
+      notify("Hari libur tersimpan.", "success");
+      if (andNew) open({ ...blank(), source: form.source }); else setMode("list");
+    } catch (e) { setError(e instanceof Error ? e.message : "Gagal menyimpan"); }
+    finally { setSaving(false); }
+  }
+  const monthLabel = new Date(`${month}-01T00:00:00`).toLocaleDateString("id-ID", { month: "long", year: "numeric" });
+
+  return (
+    <main className="content flush">
+      <SubTabs mode={mode} onList={leave} formLabel={editId ? "Ubah Hari Libur" : "Data Baru"} dirty={dirty} />
+      {mode === "list" ? (
+        <>
+          <FilterBar>
+            <label className="month-picker" title="Bulan"><span className="mp-label">Bulan:</span><input type="month" value={month} onChange={(e) => setMonth(e.target.value || monthNow)} aria-label="Bulan" /></label>
+            <span className="filter-hint">Libur nasional, cuti bersama, ijin, dan libur HUT dibayar. Perbarui manual dari SKB pemerintah.</span>
+          </FilterBar>
+          <ListToolbar onAdd={() => open(blank())} addLabel="Hari libur baru" search={search} onSearch={setSearch} searchPlaceholder="Cari nama atau tanggal" count={rows?.length} onExport={rows ? () => exportCsv(`hari-libur-${month}.csv`, columns, rows) : undefined} />
+          <DataTable columns={columns} rows={rows} onRowClick={edit} emptyText={q ? "Tidak ada hari libur yang cocok." : `Belum ada hari libur pada ${monthLabel}. Tambahkan manual atau impor dari Excel.`} />
+        </>
+      ) : (
+        <form className="record-form" onSubmit={(e) => { e.preventDefault(); void submit(false); }} noValidate>
+          <FormActions onSave={() => void submit(false)} onSaveNew={editId ? undefined : () => void submit(true)} onCancel={leave} saving={saving} error={error} dirty={dirty} />
+          <FormSection title="Hari libur">
+            <FormRow label="Tanggal" required><input className="finput" type="date" value={form.dateKey} onChange={(e) => set("dateKey", e.target.value)} autoFocus /></FormRow>
+            <FormRow label="Nama hari libur" required><input className="finput" value={form.name} onChange={(e) => set("name", e.target.value)} /></FormRow>
+            <FormRow label="Sumber"><input className="finput" value={form.source} onChange={(e) => set("source", e.target.value)} placeholder="SKB 3 Menteri / Manual" /></FormRow>
+            <FormRow label="Kode absensi"><select className="finput" value={form.attendanceCode} onChange={(e) => set("attendanceCode", e.target.value)}><option value="">Otomatis (Z, atau S bila hari Sabtu)</option><option value="Z">Z — Libur nasional</option><option value="S">S — Libur nasional hari Sabtu</option><option value="J">J — Libur HUT perusahaan</option><option value="G">G — Cuti bersama</option></select></FormRow>
+            <FormRow label="Status hari kerja"><select className="finput" value={form.override} onChange={(e) => set("override", e.target.value as Override)}><option value="default">Ikuti default libur</option><option value="holiday">Tetap libur</option><option value="working">Tetap masuk kerja</option></select></FormRow>
+            <FormRow label="Diliburkan perusahaan" full hint="Centang bila karyawan diliburkan dan perlu kompensasi cuti: grade 80 usia di bawah 50 th dipotongkan cuti haid dulu, lalu cuti tahun, baru digaji 20%."><input type="checkbox" className="fcheck" checked={form.isAnnouncedOff} onChange={(e) => set("isAnnouncedOff", e.target.checked)} /></FormRow>
+          </FormSection>
+          <p className="form-note"><Info size={15} /> Tanpa kode yang dipilih, sistem memakai Z untuk hari biasa dan S untuk hari Sabtu.</p>
+        </form>
+      )}
+    </main>
+  );
 }

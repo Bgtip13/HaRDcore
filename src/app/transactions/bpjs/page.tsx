@@ -1,8 +1,113 @@
 "use client";
-import { TableSkeleton } from "@/components/skeleton";
+import { useMemo, useState } from "react";
+import { useMutation, useQuery } from "convex/react";
+import { Edit3, Info, Trash2 } from "lucide-react";
+import { api } from "../../../../convex/_generated/api";
 import { askConfirm, notify } from "@/lib/dialog";
-import { useState } from "react";import { useMutation,useQuery } from "convex/react";import { api } from "../../../../convex/_generated/api";import { Plus,Trash2,X } from "lucide-react";
-const money=(n:number)=>new Intl.NumberFormat("id-ID").format(n);
-export default function BpjsPage(){const rows=useQuery(api.transactions.listBpjs,{});const employees=useQuery(api.masters.listEmployees,{activeOnly:true});const save=useMutation(api.transactions.saveBpjs);const del=useMutation(api.transactions.deleteBpjs);const [open,setOpen]=useState(false);const [editId,setEditId]=useState<any>();const [employeeId,setEmployeeId]=useState("");const [health,setHealth]=useState(0);const [tk,setTk]=useState(0);const [note,setNote]=useState("");const [error,setError]=useState("");function choose(id:string){setEmployeeId(id);const emp=employees?.find((x:any)=>x._id===id);const base=emp?.position?.baseSalary??0;setHealth(Math.round(Math.min(base,12000000)*.01));setTk(Math.round(base*.03));}async function submit(e:React.FormEvent){e.preventDefault();setError("");try{await save({id:editId,employeeId:employeeId as any,healthAmount:health,employmentAmount:tk,effectiveFrom:Date.now(),note});setOpen(false);setEditId(undefined);setEmployeeId("");setNote("");}catch(e){setError(e instanceof Error?e.message:"Gagal menyimpan");}}
- return <main className="content"><div className="page-heading"><div><div className="eyebrow">TRANSAKSI</div><h1>Input BPJS</h1><p className="subtitle">Atur patokan BPJS per karyawan (backup perhitungan). Nomor BPJS TK dan Kesehatan diisi manual di Data Karyawan.</p></div><button className="primary-button" onClick={()=>{setEditId(undefined);setEmployeeId("");setHealth(0);setTk(0);setNote("");setOpen(true);}}><Plus size={15}/> Tambah BPJS</button></div><div className="import-note">Rumus patokan: BPJS Kesehatan 1% dari upah pokok (maksimal basis Rp12.000.000) dan BPJS TK 3% dari upah pokok (JHT 2% + JP 1%) sesuai parameter yang ditetapkan pada produk ini. Periksa batas upah dan ketentuan kepesertaan terbaru sebelum produksi.</div><section className="panel" style={{marginTop:16}}><div className="list-toolbar"><div className="search-box">Patokan potongan terdaftar</div></div><div className="table-wrap"><table><thead><tr><th>NIP</th><th>NAMA KARYAWAN</th><th>NO. BPJS KES</th><th>NO. BPJS TK</th><th>BPJS KESEHATAN</th><th>BPJS TK</th><th>TOTAL</th><th>KETERANGAN</th><th>AKSI</th></tr></thead><tbody>{rows?.map((r:any)=><tr key={r._id}><td>{r.employee?.nip}</td><td>{r.employee?.fullName}</td><td>{r.employee?.bpjsKesNumber??"—"}</td><td>{r.employee?.bpjsTkNumber??"—"}</td><td>{money(r.healthAmount)}</td><td>{money(r.employmentAmount)}</td><td><b>{money(r.healthAmount+r.employmentAmount)}</b></td><td>{r.note??"—"}</td><td><button className="table-action" onClick={()=>{setEditId(r._id);setEmployeeId(r.employeeId);setHealth(r.healthAmount);setTk(r.employmentAmount);setNote(r.note??"");setOpen(true);}}>Ubah</button> <button className="table-action danger" onClick={async()=>{if(await askConfirm("Hapus patokan BPJS?"))try{await del({id:r._id});}catch(e){notify(e instanceof Error?e.message:"Gagal menghapus")}}}><Trash2 size={13}/></button></td></tr>)}</tbody></table>{rows===undefined&&<TableSkeleton rows={6} cols={8}/>}{rows?.length===0&&<div className="empty-state">Belum ada patokan BPJS.</div>}</div></section>{open&&<div className="modal-backdrop"><form className="modal-card" onSubmit={submit}><div className="modal-head"><b>{editId?"Ubah":"Tambah"} patokan BPJS</b><button type="button" onClick={()=>setOpen(false)}><X size={16}/></button></div><div className="form-grid"><label>Karyawan<select value={employeeId} onChange={e=>choose(e.target.value)} required><option value="">Pilih karyawan</option>{employees?.map((x:any)=><option key={x._id} value={x._id}>{x.nip} — {x.fullName}</option>)}</select></label><label>Upah pokok (Rp)<input readOnly value={money(employees?.find((x:any)=>x._id===employeeId)?.position?.baseSalary??0)}/></label><label>BPJS Kesehatan (1%)<input type="number" min="0" value={health} onChange={e=>setHealth(Number(e.target.value))}/></label><label>BPJS TK (3%)<input type="number" min="0" value={tk} onChange={e=>setTk(Number(e.target.value))}/></label><label>Keterangan<input value={note} onChange={e=>setNote(e.target.value)}/></label></div>{error&&<div className="auth-error">{error}</div>}<button className="primary-button">Simpan patokan BPJS</button></form></div>}</main>
+import { Combobox } from "@/components/ui/combobox";
+import { DataTable, exportCsv, type Column } from "@/components/ui/data-table";
+import { FormActions, FormRow, FormSection } from "@/components/ui/form-parts";
+import { ListToolbar, SubTabs } from "@/components/ui/list-parts";
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+type Row = { _id: string; employeeId: string; healthAmount: number; employmentAmount: number; note?: string; employee?: { nip: string; fullName: string; bpjsKesNumber?: string; bpjsTkNumber?: string } | null };
+type Emp = { _id: string; nip: string; fullName: string; position?: { name: string; baseSalary?: number } | null };
+const money = (n: number) => new Intl.NumberFormat("id-ID").format(n);
+const blank = () => ({ employeeId: "", health: "0", tk: "0", note: "" });
+type Form = ReturnType<typeof blank>;
+
+export default function BpjsPage() {
+  const rows = useQuery(api.transactions.listBpjs, {}) as Row[] | undefined;
+  const employees = useQuery(api.masters.listEmployees, { activeOnly: true }) as Emp[] | undefined;
+  const save = useMutation(api.transactions.saveBpjs);
+  const del = useMutation(api.transactions.deleteBpjs);
+
+  const [mode, setMode] = useState<"list" | "form">("list");
+  const [search, setSearch] = useState("");
+  const [form, setForm] = useState<Form>(blank());
+  const [initial, setInitial] = useState<Form>(blank());
+  const [editId, setEditId] = useState<string>();
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const dirty = mode === "form" && JSON.stringify(form) !== JSON.stringify(initial);
+  const set = <K extends keyof Form>(k: K, v: Form[K]) => setForm((f) => ({ ...f, [k]: v }));
+  const base = employees?.find((x) => x._id === form.employeeId)?.position?.baseSalary ?? 0;
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return rows?.filter((r) => !q || r.employee?.fullName.toLowerCase().includes(q) || r.employee?.nip.toLowerCase().includes(q));
+  }, [rows, search]);
+
+  const columns: Column<Row>[] = [
+    { key: "nip", header: "NIP", value: (r) => r.employee?.nip, width: 110 },
+    { key: "name", header: "Nama Karyawan", value: (r) => r.employee?.fullName, render: (r) => <b className="cell-strong">{r.employee?.fullName ?? "—"}</b> },
+    { key: "kesno", header: "No. BPJS Kes", value: (r) => r.employee?.bpjsKesNumber },
+    { key: "tkno", header: "No. BPJS TK", value: (r) => r.employee?.bpjsTkNumber },
+    { key: "health", header: "BPJS Kesehatan", align: "right", value: (r) => r.healthAmount, render: (r) => money(r.healthAmount) },
+    { key: "tk", header: "BPJS TK", align: "right", value: (r) => r.employmentAmount, render: (r) => money(r.employmentAmount) },
+    { key: "total", header: "Total", align: "right", value: (r) => r.healthAmount + r.employmentAmount, render: (r) => <b>{money(r.healthAmount + r.employmentAmount)}</b> },
+    { key: "note", header: "Keterangan", value: (r) => r.note },
+    { key: "act", header: "", sortable: false, noExport: true, width: 84, render: (r) => (
+      <span className="row-actions" onClick={(e) => e.stopPropagation()}>
+        <button className="table-action" aria-label="Ubah" onClick={() => edit(r)}><Edit3 size={13} /></button>
+        <button className="table-action danger" aria-label="Hapus" onClick={() => remove(r)}><Trash2 size={13} /></button>
+      </span>) },
+  ];
+
+  function open(f: Form, id?: string) { setForm(f); setInitial(f); setEditId(id); setError(""); setMode("form"); }
+  function edit(r: Row) { open({ employeeId: r.employeeId, health: String(r.healthAmount), tk: String(r.employmentAmount), note: r.note ?? "" }, r._id); }
+  async function leave() {
+    if (dirty && !(await askConfirm("Perubahan belum disimpan. Tutup formulir tanpa menyimpan?", { confirmLabel: "Tutup", danger: false }))) return;
+    setMode("list");
+  }
+  async function remove(r: Row) {
+    if (!(await askConfirm(`Hapus patokan BPJS ${r.employee?.fullName ?? ""}?`))) return;
+    try { await del({ id: r._id as any }); notify("Patokan BPJS dihapus.", "success"); } catch (e) { notify(e instanceof Error ? e.message : "Gagal menghapus"); }
+  }
+  // Memilih karyawan mengisi saran nominal dari upah pokok jabatan; tetap bisa diubah manual.
+  function choose(id: string) {
+    const b = employees?.find((x) => x._id === id)?.position?.baseSalary ?? 0;
+    setForm((f) => ({ ...f, employeeId: id, health: String(Math.round(Math.min(b, 12000000) * 0.01)), tk: String(Math.round(b * 0.03)) }));
+  }
+  async function submit(andNew: boolean) {
+    if (!form.employeeId) { setError("Karyawan wajib dipilih."); return; }
+    const health = Number(form.health), tk = Number(form.tk);
+    if (!(health >= 0) || !(tk >= 0)) { setError("Nominal BPJS tidak boleh negatif."); return; }
+    setSaving(true); setError("");
+    try {
+      await save({ id: editId as any, employeeId: form.employeeId as any, healthAmount: health, employmentAmount: tk, effectiveFrom: Date.now(), note: form.note });
+      notify("Patokan BPJS tersimpan.", "success");
+      if (andNew) open(blank()); else setMode("list");
+    } catch (e) { setError(e instanceof Error ? e.message : "Gagal menyimpan"); }
+    finally { setSaving(false); }
+  }
+
+  const empOptions = employees?.map((x) => ({ value: x._id, label: x.fullName, code: x.nip, sub: x.position?.name }));
+  const sumAll = filtered?.reduce((s, r) => s + r.healthAmount + r.employmentAmount, 0) ?? 0;
+
+  return (
+    <main className="content flush">
+      <SubTabs mode={mode} onList={leave} formLabel={editId ? "Ubah BPJS" : "Data Baru"} dirty={dirty} />
+      {mode === "list" ? (
+        <>
+          <p className="form-note" style={{ marginTop: 0, marginBottom: 12 }}><Info size={15} /> Patokan potongan BPJS per karyawan (cadangan perhitungan). Nomor BPJS TK dan Kesehatan diisi di Data Karyawan.</p>
+          <ListToolbar onAdd={() => open(blank())} addLabel="BPJS baru" search={search} onSearch={setSearch} searchPlaceholder="Cari NIP atau nama karyawan" count={filtered?.length} onExport={filtered ? () => exportCsv("bpjs.csv", columns, filtered) : undefined} />
+          <DataTable columns={columns} rows={filtered} onRowClick={edit} emptyText={search ? "Tidak ada data yang cocok." : "Belum ada patokan BPJS."}
+            footer={filtered && filtered.length > 0 ? <div className="dt-total"><span>Total patokan potongan</span><b>Rp {money(sumAll)}</b></div> : undefined} />
+        </>
+      ) : (
+        <form className="record-form" onSubmit={(e) => { e.preventDefault(); void submit(false); }} noValidate>
+          <FormActions onSave={() => void submit(false)} onSaveNew={editId ? undefined : () => void submit(true)} onCancel={leave} saving={saving} error={error} dirty={dirty} />
+          <FormSection title="Patokan BPJS">
+            <FormRow label="Karyawan" required><Combobox value={form.employeeId} onChange={choose} options={empOptions} placeholder="Cari/Pilih karyawan…" clearable={!editId} /></FormRow>
+            <FormRow label="Upah pokok (Rp)" hint="Dari jabatan karyawan"><input className="finput num" readOnly value={money(base)} tabIndex={-1} /></FormRow>
+            <FormRow label="BPJS Kesehatan (1%)" hint="Basis maksimal Rp12.000.000"><input className="finput num" type="number" min="0" value={form.health} onChange={(e) => set("health", e.target.value)} /></FormRow>
+            <FormRow label="BPJS TK (3%)" hint="JHT 2% + JP 1%"><input className="finput num" type="number" min="0" value={form.tk} onChange={(e) => set("tk", e.target.value)} /></FormRow>
+            <FormRow label="Keterangan" full><input className="finput" value={form.note} onChange={(e) => set("note", e.target.value)} /></FormRow>
+          </FormSection>
+          <p className="form-note"><Info size={15} /> Memilih karyawan mengisi nominal otomatis dari parameter produk ini. Periksa batas upah dan ketentuan kepesertaan terbaru sebelum produksi.</p>
+        </form>
+      )}
+    </main>
+  );
 }

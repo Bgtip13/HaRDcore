@@ -1,13 +1,94 @@
 "use client";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
+import { Copy, ShieldCheck } from "lucide-react";
 import { api } from "../../../../convex/_generated/api";
-import { Copy, UserPlus, ShieldCheck } from "lucide-react";
-export default function UserAdminPage(){
- const members=useQuery(api.users.listMembers,{});const createInvite=useMutation(api.users.createInvite);const setActive=useMutation(api.users.setMemberActive);
- const [email,setEmail]=useState("");const [role,setRole]=useState<"hrd"|"finance"|"viewer">("hrd");const [token,setToken]=useState("");const [busy,setBusy]=useState(false);const [error,setError]=useState("");
- async function invite(e:React.FormEvent){e.preventDefault();setBusy(true);setError("");try{const result=await createInvite({email,role});setToken(result.token);setEmail("");}catch(err){setError(err instanceof Error?err.message:"Gagal membuat undangan");}finally{setBusy(false);}}
- return <main className="content"><div className="page-heading"><div><div className="eyebrow">ADMINISTRATION</div><h1>Pengguna & Hak Akses</h1><p className="subtitle">Undang anggota workspace dan atur akses berdasarkan tanggung jawab.</p></div></div>
- <section className="panel" style={{marginBottom:16}}><div className="panel-heading"><div><div className="panel-title">Undang pengguna</div><div className="panel-caption">Undangan berlaku 7 hari dan hanya dapat digunakan oleh email yang dituju.</div></div><UserPlus size={18}/></div><form className="invite-form" onSubmit={invite}><input type="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="email@perusahaan.com" required/><select value={role} onChange={e=>setRole(e.target.value as typeof role)}><option value="hrd">HRD</option><option value="finance">Finance</option><option value="viewer">Viewer</option></select><button className="primary-button" disabled={busy}>{busy?"Membuat...":"Buat undangan"}</button></form>{error&&<p className="auth-error">{error}</p>}{token&&<div className="invite-token"><b>Token undangan berhasil dibuat</b><code>{token}</code><button onClick={()=>navigator.clipboard.writeText(`${location.origin}/accept-invite?token=${token}`)}><Copy size={14}/> Salin tautan undangan</button><small>Kirim tautan ini kepada pengguna yang diundang. Token hanya ditampilkan sekali.</small></div>}</section>
- <section className="panel"><div className="panel-heading"><div><div className="panel-title">Anggota workspace</div><div className="panel-caption">Akun owner tidak dapat dinonaktifkan dari panel ini.</div></div><ShieldCheck size={18}/></div><div className="table-wrap"><table><thead><tr><th>EMAIL / USER</th><th>ROLE</th><th>STATUS</th><th>AKSI</th></tr></thead><tbody>{members?.map((item:any)=><tr key={item.membership._id}><td>{item.user?.email??"Akun pengguna"}</td><td>{item.membership.role.toUpperCase()}</td><td><span className={`status ${item.membership.isActive?"sent":"issue"}`}>{item.membership.isActive?"Aktif":"Nonaktif"}</span></td><td>{item.membership.role!=="owner"&&<button className="table-action" onClick={()=>setActive({membershipId:item.membership._id,isActive:!item.membership.isActive})}>{item.membership.isActive?"Nonaktifkan":"Aktifkan"}</button>}</td></tr>)}</tbody></table>{members===undefined&&<p className="subtitle">Memuat anggota...</p>}{members?.length===0&&<p className="subtitle">Belum ada anggota lain.</p>}</div></section></main>
+import { askConfirm, notify } from "@/lib/dialog";
+import { DataTable, type Column } from "@/components/ui/data-table";
+import { FormActions, FormRow, FormSection } from "@/components/ui/form-parts";
+import { FilterBar, FilterChip, ListToolbar, SubTabs } from "@/components/ui/list-parts";
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+type Member = { membership: { _id: string; role: string; isActive: boolean }; user?: { email?: string; name?: string } | null };
+type Role = "hrd" | "finance" | "viewer";
+const ROLE: Record<string, string> = { owner: "Owner", hrd: "HRD", finance: "Finance", viewer: "Viewer" };
+
+export default function UserAdminPage() {
+  const members = useQuery(api.users.listMembers, {}) as Member[] | undefined;
+  const createInvite = useMutation(api.users.createInvite);
+  const setActive = useMutation(api.users.setMemberActive);
+
+  const [mode, setMode] = useState<"list" | "form">("list");
+  const [search, setSearch] = useState("");
+  const [fRole, setFRole] = useState("");
+  const [fActive, setFActive] = useState("");
+  const [email, setEmail] = useState("");
+  const [role, setRole] = useState<Role>("hrd");
+  const [token, setToken] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  const rows = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return members?.filter((m) => (!fRole || m.membership.role === fRole) && (!fActive || (fActive === "1") === m.membership.isActive) && (!q || (m.user?.email ?? "").toLowerCase().includes(q) || (m.user?.name ?? "").toLowerCase().includes(q)));
+  }, [members, search, fRole, fActive]);
+  const filtersOn = !!(fRole || fActive);
+
+  async function toggle(m: Member) {
+    const to = !m.membership.isActive;
+    if (!(await askConfirm(`${to ? "Aktifkan" : "Nonaktifkan"} akses ${m.user?.email ?? "pengguna ini"}?`, { confirmLabel: to ? "Aktifkan" : "Nonaktifkan", danger: !to }))) return;
+    try { await setActive({ membershipId: m.membership._id as any, isActive: to }); notify(to ? "Akses diaktifkan." : "Akses dinonaktifkan.", "success"); } catch (e) { notify(e instanceof Error ? e.message : "Gagal mengubah status"); }
+  }
+  async function invite() {
+    if (!/^\S+@\S+\.\S+$/.test(email.trim())) { setError("Masukkan alamat email yang valid."); return; }
+    setBusy(true); setError("");
+    try { const r = await createInvite({ email: email.trim(), role }); setToken(r.token); setEmail(""); }
+    catch (e) { setError(e instanceof Error ? e.message : "Gagal membuat undangan"); }
+    finally { setBusy(false); }
+  }
+  async function copy() {
+    try { await navigator.clipboard.writeText(`${location.origin}/accept-invite?token=${token}`); notify("Tautan undangan disalin.", "success"); }
+    catch { notify("Tidak dapat menyalin otomatis. Salin token secara manual."); }
+  }
+
+  const columns: Column<Member>[] = [
+    { key: "email", header: "Email / Pengguna", value: (m) => m.user?.email ?? "Akun pengguna", render: (m) => <b className="cell-strong">{m.user?.email ?? "Akun pengguna"}</b> },
+    { key: "name", header: "Nama", value: (m) => m.user?.name },
+    { key: "role", header: "Peran", value: (m) => ROLE[m.membership.role] ?? m.membership.role, width: 130 },
+    { key: "active", header: "Status", value: (m) => (m.membership.isActive ? "Aktif" : "Nonaktif"), render: (m) => <span className={`status-text ${m.membership.isActive ? "ok" : "off"}`}>{m.membership.isActive ? "Aktif" : "Nonaktif"}</span>, width: 120 },
+    { key: "act", header: "", sortable: false, width: 140, render: (m) => m.membership.role !== "owner" ? <button className="table-action" onClick={() => toggle(m)}>{m.membership.isActive ? "Nonaktifkan" : "Aktifkan"}</button> : <span className="muted-text">Owner</span> },
+  ];
+
+  return (
+    <main className="content flush">
+      <SubTabs mode={mode} onList={() => { setMode("list"); setToken(""); }} formLabel="Undang Pengguna" />
+      {mode === "list" ? (
+        <>
+          <FilterBar active={filtersOn} onReset={() => { setFRole(""); setFActive(""); }}>
+            <FilterChip label="Peran" value={fRole} onChange={setFRole} options={[{ value: "", label: "Semua" }, ...Object.entries(ROLE).map(([value, label]) => ({ value, label }))]} />
+            <FilterChip label="Status" value={fActive} onChange={setFActive} options={[{ value: "", label: "Semua" }, { value: "1", label: "Aktif" }, { value: "0", label: "Nonaktif" }]} />
+            <span className="filter-hint">Akun owner tidak dapat dinonaktifkan dari halaman ini.</span>
+          </FilterBar>
+          <ListToolbar onAdd={() => { setError(""); setToken(""); setMode("form"); }} addLabel="Undang pengguna" search={search} onSearch={setSearch} searchPlaceholder="Cari email atau nama" count={rows?.length} />
+          <DataTable columns={columns} rows={rows} rowKey={(m) => m.membership._id} emptyText={filtersOn || search ? "Tidak ada anggota yang cocok." : "Belum ada anggota lain."} />
+        </>
+      ) : (
+        <form className="record-form" onSubmit={(e) => { e.preventDefault(); void invite(); }} noValidate>
+          <FormActions onSave={() => void invite()} onCancel={() => { setMode("list"); setToken(""); }} saving={busy} error={error} saveLabel="Buat undangan" />
+          <FormSection title="Undangan">
+            <FormRow label="Email" required hint="Undangan berlaku 7 hari dan hanya dapat digunakan oleh email ini."><input className="finput" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="email@perusahaan.com" autoFocus /></FormRow>
+            <FormRow label="Peran" required><select className="finput" value={role} onChange={(e) => setRole(e.target.value as Role)}><option value="hrd">HRD</option><option value="finance">Finance</option><option value="viewer">Viewer</option></select></FormRow>
+          </FormSection>
+          {token && (
+            <div className="invite-token" role="status">
+              <b><ShieldCheck size={15} style={{ verticalAlign: -3 }} /> Undangan berhasil dibuat</b>
+              <code>{token}</code>
+              <button type="button" onClick={copy}><Copy size={14} /> Salin tautan undangan</button>
+              <small>Kirim tautan ini kepada pengguna yang diundang. Token hanya ditampilkan sekali.</small>
+            </div>
+          )}
+        </form>
+      )}
+    </main>
+  );
 }

@@ -2,14 +2,8 @@ import { APP_NAME, APP_VERSION, NbLogo, VENDOR } from "@/components/brand";
 
 export default function AboutPage() {
   return (
-    <main className="content">
-      <div className="page-heading">
-        <div>
-          <div className="eyebrow">Sistem</div>
-          <h1>Tentang Aplikasi</h1>
-          <p className="subtitle">Informasi versi, pengembang, dan lisensi.</p>
-        </div>
-      </div>
+    <main className="content flush">
+      <div className="settings-title">Tentang Aplikasi <small>Informasi versi, pengembang, dan lisensi.</small></div>
       <section className="panel about-card">
         <NbLogo size={120} />
         <div className="about-body">

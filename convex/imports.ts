@@ -1,7 +1,6 @@
 import { mutation } from "./_generated/server";
 import { v } from "convex/values";
 import { requireCompany, requireRole } from "./lib";
-import { parseEmployeeRow } from "./employeeImport";
 
 const kinds = v.union(v.literal("Karyawan"),v.literal("Jabatan"),v.literal("Aturan Status"),v.literal("Absensi"),v.literal("Insentif"),v.literal("Lembur"),v.literal("Potongan"),v.literal("BPJS"),v.literal("Hari Libur"));
 const dateValue = (value: unknown) => {
@@ -52,11 +51,14 @@ export const importRows = mutation({
           const nip=str(row,"NIP"); if(!nip)throw new Error("NIP wajib diisi"); const employee=await ctx.db.query("employees").withIndex("by_company_nip",q=>q.eq("companyId",companyId).eq("nip",nip)).first();
           if(kind==="Karyawan"){
             if(employee){results.push({row:index+2,status:"skipped",message:"NIP sudah terdaftar; data lama tidak ditimpa"});continue;}
-            const {positionCode,departmentCode,statusName,data}=parseEmployeeRow(row);
-            const position=positionCode?await ctx.db.query("positions").withIndex("by_company_code",q=>q.eq("companyId",companyId).eq("code",positionCode)).first():null;if(positionCode&&!position)throw new Error(`Kode jabatan ${positionCode} tidak ditemukan`);
-            const department=departmentCode?await ctx.db.query("departments").withIndex("by_company_code",q=>q.eq("companyId",companyId).eq("code",departmentCode)).first():null;if(departmentCode&&!department)throw new Error(`Kode bagian ${departmentCode} tidak ditemukan`);
-            const status=statusName?await ctx.db.query("employmentStatuses").withIndex("by_company",q=>q.eq("companyId",companyId)).filter(q=>q.eq(q.field("name"),statusName)).first():null;if(statusName&&!status)throw new Error(`Status ${statusName} belum dibuat`);
-            await ctx.db.insert("employees",{companyId,...data,positionId:position?._id,departmentId:department?._id,employmentStatusId:status?._id,createdAt:now,updatedAt:now});
+            const fullName=str(row,"Nama Karyawan");if(!fullName)throw new Error("Nama karyawan wajib");const taxStatus=str(row,"Status PPh21")||"TK/0";if(!/^(TK|K)\/[0-3]$/.test(taxStatus))throw new Error("Status PPh21 tidak valid");
+            const code=str(row,"Kode Jabatan");const position=code?await ctx.db.query("positions").withIndex("by_company_code",q=>q.eq("companyId",companyId).eq("code",code)).first():null;if(code&&!position)throw new Error(`Kode jabatan ${code} tidak ditemukan`);
+            const statusName=str(row,"Status Kepegawaian");const status=statusName?await ctx.db.query("employmentStatuses").withIndex("by_company",q=>q.eq("companyId",companyId)).filter(q=>q.eq(q.field("name"),statusName)).first():null;if(statusName&&!status)throw new Error(`Status ${statusName} belum dibuat`);
+            const taxProfileLabel = str(row,"Profil PPh21") || "Pegawai tetap bulanan";
+            const taxProfiles: Record<string,"permanent_monthly"|"non_permanent_monthly"|"non_permanent_daily"> = {"Pegawai tetap bulanan":"permanent_monthly","Pegawai tidak tetap bulanan":"non_permanent_monthly","Pegawai tidak tetap harian":"non_permanent_daily"};
+            const taxProfile = taxProfiles[taxProfileLabel];
+            if (!taxProfile) throw new Error("Profil PPh21 harus Pegawai tetap bulanan, Pegawai tidak tetap bulanan, atau Pegawai tidak tetap harian");
+            await ctx.db.insert("employees",{companyId,nip,fullName,email:str(row,"Email")||undefined,positionId:position?._id,employmentStatusId:status?._id,taxStatus:taxStatus as any,taxProfile,joinDate:dateValue(row["Tanggal Masuk"]),exitDate:str(row,"Tanggal Keluar")?dateValue(row["Tanggal Keluar"]):undefined,bankName:str(row,"Nama Bank")||undefined,bankAccount:str(row,"Nomor Rekening")||undefined,isActive:yes(row.Aktif),createdAt:now,updatedAt:now});
           } else {
             if(!employee)throw new Error("NIP belum terdaftar di Master Karyawan");
             if(kind==="Absensi") {const attendanceDate=dateValue(row.Tanggal);await assertDateOpen(ctx,companyId,attendanceDate);const dateKey=new Date(attendanceDate).toISOString().slice(0,10);const map:Record<string,"present"|"alpha"|"sick"|"permission"|"holiday"|"leave">={Hadir:"present",Alfa:"alpha",Sakit:"sick",Izin:"permission",Libur:"holiday",Cuti:"leave"};const status=map[str(row,"Status Kehadiran")];if(!status)throw new Error("Status kehadiran tidak dikenal");const exists=await ctx.db.query("attendance").withIndex("by_employee_date",q=>q.eq("employeeId",employee._id).eq("dateKey",dateKey)).first();if(exists){results.push({row:index+2,status:"skipped",message:"Absensi pada tanggal tersebut sudah ada"});continue;}await ctx.db.insert("attendance",{companyId,employeeId:employee._id,dateKey,status,note:str(row,"Keterangan")||undefined,createdAt:now,updatedAt:now});}

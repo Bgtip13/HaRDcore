@@ -4,7 +4,6 @@ import { useMemo, useState } from "react";
 import * as XLSX from "xlsx";
 import { useMutation } from "convex/react";
 import { api } from "../../convex/_generated/api";
-import { EMPLOYEE_DATE_HEADERS, parseEmployeeRow } from "../../convex/employeeImport";
 import { AlertCircle, CheckCircle2, Download, FileSpreadsheet, RefreshCw, UploadCloud } from "lucide-react";
 
 type ImportKind = "Karyawan" | "Jabatan" | "Aturan Status" | "Absensi" | "Insentif" | "Lembur" | "Potongan" | "BPJS" | "Hari Libur";
@@ -23,17 +22,6 @@ const REQUIRED: Record<ImportKind,string[]> = {
 };
 const TEMPLATE = "/templates/hardcore-template-impor.xlsx";
 
-// Sel tanggal Excel dibaca dari nomor serinya (bukan tampilannya, yang bergantung locale);
-// angka panjang (No. BPJS/rekening) tidak boleh menjadi notasi ilmiah.
-function readEmployeeCells(formatted:ParsedRow, values:ParsedRow):ParsedRow {
-  return Object.fromEntries(Object.entries(formatted).map(([key,shown])=>{
-    const value=values[key];
-    if(typeof value!=="number") return [key,shown];
-    if(EMPLOYEE_DATE_HEADERS.includes(key)) return [key,new Date(Math.round((value-25569)*86400000)).toISOString().slice(0,10)];
-    return [key,/E\+/i.test(String(shown))?String(value):shown];
-  }));
-}
-
 export function ImportCenter() {
   const [kind,setKind] = useState<ImportKind>("Karyawan");
   const [rows,setRows] = useState<ParsedRow[]>([]);
@@ -49,7 +37,8 @@ export function ImportCenter() {
   const rowIssues = rows.map((row,index)=>{
     const issues:string[]=[];
     for(const key of REQUIRED[kind]) if(row[key]===undefined || String(row[key]).trim()==="") issues.push(`${key} wajib diisi`);
-    if(kind==="Karyawan" && !issues.length) try { parseEmployeeRow(row); } catch(e) { issues.push(e instanceof Error?e.message:"Baris tidak valid"); }
+    if(kind==="Karyawan" && row["NIP"] && !/^[A-Za-z0-9._/-]{2,40}$/.test(String(row["NIP"]).trim())) issues.push("Format NIP tidak valid");
+    if(kind==="Karyawan" && row["Status PPh21"] && !/^(TK|K)\/[0-3]$/.test(String(row["Status PPh21"]).trim())) issues.push("Status PPh21 harus TK/0–TK/3 atau K/0–K/3");
     if(kind==="Hari Libur" && row["Tanggal"] && !/^\d{4}-\d{2}-\d{2}$/.test(String(row["Tanggal"]).trim())) issues.push("Tanggal harus YYYY-MM-DD");
     if(["Gaji Pokok","Gaji Harian","Tunjangan Jabatan","Tunjangan Masa Kerja","Tunjangan Fungsional","Tunjangan Konsumsi","Tunjangan Transportasi","Tunjangan Komunikasi","Nilai","Komisi","Nominal","BPJS Kesehatan","BPJS TK","Tarif per Jam"].some(k=>k in row)) {
       for(const [key,value] of Object.entries(row)) if(/Gaji|Tunjangan|Nilai|Komisi|Nominal|BPJS|Tarif per Jam/.test(key) && value!=="" && value!==undefined && (!Number.isFinite(Number(value)) || Number(value)<0)) issues.push(`${key} harus berupa angka ≥ 0`);
@@ -65,15 +54,10 @@ export function ImportCenter() {
     setBusy(true);
     try {
       const data = await file.arrayBuffer();
-      const book = XLSX.read(data,{type:"array",cellDates:kind!=="Karyawan"});
+      const book = XLSX.read(data,{type:"array",cellDates:true});
       const chosen = book.SheetNames.find(s=>s===kind) ?? book.SheetNames[0];
       if(!chosen) throw new Error("Workbook tidak memiliki worksheet.");
-      const sheet = book.Sheets[chosen];
-      const formatted = XLSX.utils.sheet_to_json<ParsedRow>(sheet,{defval:"",raw:false});
-      const values = XLSX.utils.sheet_to_json<ParsedRow>(sheet,{defval:"",raw:true});
-      const json = (kind==="Karyawan" ? formatted.map((row,i)=>readEmployeeCells(row,values[i])) : formatted)
-        // Baris keterangan bawaan template bukan data.
-        .filter(row=>!["Kolom wajib:","Catatan:"].includes(String(Object.values(row)[0]).trim()));
+      const json = XLSX.utils.sheet_to_json<ParsedRow>(book.Sheets[chosen],{defval:"",raw:false});
       if(!json.length) throw new Error("Tidak ada baris data. Pastikan baris pertama berisi header.");
       setRows(json); setFileName(file.name); setSheetName(chosen);
     } catch(e) { setError(e instanceof Error?e.message:"File tidak dapat dibaca."); }
@@ -116,7 +100,7 @@ export function ImportCenter() {
     {rows.length>0&&<section className="import-panel">
       <div className="import-preview-head"><div><div className="import-section-title">3. Preview & validasi</div><p className="subtitle">Periksa struktur dan isi data sebelum proses impor.</p></div><div className="import-counts"><span className="valid-count"><CheckCircle2 size={14}/>{rows.length-invalidCount} valid secara format</span><span className="invalid-count"><AlertCircle size={14}/>{invalidCount} perlu diperbaiki</span></div></div>
       {missing.length>0&&<div className="import-error">Header wajib tidak ditemukan: {missing.join(", ")}. Gunakan template HaRDcore.</div>}
-      <div className="import-table-wrap"><table className="import-table"><thead><tr><th>BARIS</th>{headers.map(h=><th key={h}>{h}</th>)}<th>VALIDASI</th></tr></thead><tbody>{rows.slice(0,50).map((row,i)=>{const issue=rowIssues[i];return <tr key={i}><td>{i+2}</td>{headers.map(h=><td key={h}>{String(row[h]??"")}</td>)}<td>{issue.issues.length?<span className="import-bad">{issue.issues.join("; ")}</span>:<span className="import-good">Format OK</span>}</td></tr>})}</tbody></table></div>
+      <div className="import-table-wrap"><table className="import-table"><thead><tr><th>BARIS</th>{headers.slice(0,8).map(h=><th key={h}>{h}</th>)}<th>VALIDASI</th></tr></thead><tbody>{rows.slice(0,50).map((row,i)=>{const issue=rowIssues[i];return <tr key={i}><td>{i+2}</td>{headers.slice(0,8).map(h=><td key={h}>{String(row[h]??"")}</td>)}<td>{issue.issues.length?<span className="import-bad">{issue.issues.join("; ")}</span>:<span className="import-good">Format OK</span>}</td></tr>})}</tbody></table></div>
       {rows.length>50&&<p className="subtitle">Menampilkan 50 dari {rows.length} baris. Validasi format dilakukan untuk seluruh baris.</p>}
       <div className="import-footer"><span>Data duplikat tidak ditimpa. Baris yang gagal dilaporkan tanpa menghentikan baris lainnya.</span><button onClick={submitImport} disabled={saving || !!missing.length || !!invalidCount} className="import-submit">{saving?"Mengimpor...":`Impor ${rows.length} baris`}</button></div>
       {importResult&&<div className="import-result"><b>Hasil impor: {importResult.imported} berhasil · {importResult.skipped} dilewati · {importResult.failed} gagal</b><div className="import-result-list">{importResult.results.filter(x=>x.status!=="imported").map(x=><div key={x.row}>Baris {x.row}: {x.status} — {x.message}</div>)}</div></div>}

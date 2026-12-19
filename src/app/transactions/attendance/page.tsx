@@ -4,7 +4,9 @@ import { useMutation, useQuery } from "convex/react";
 import { CalendarDays, CheckCheck, ChevronLeft, ChevronRight, Eraser, Search, Trash2, X } from "lucide-react";
 import { api } from "../../../../convex/_generated/api";
 import { askConfirm, notify } from "@/lib/dialog";
-import { Skeleton, TableSkeleton } from "@/components/skeleton";
+import { Skeleton } from "@/components/skeleton";
+import { DataTable, exportCsv, type Column } from "@/components/ui/data-table";
+import { FilterChip } from "@/components/ui/list-parts";
 
 type Status = "present" | "alpha" | "sick" | "permission" | "leave" | "holiday";
 const STATUSES: { key: Status; label: string }[] = [
@@ -26,6 +28,7 @@ export default function AttendancePage() {
   const [dateKey, setDateKey] = useState(() => keyOf(new Date()));
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
+  const [hStatus, setHStatus] = useState("");
   const [pending, setPending] = useState<Record<string, Status | null>>({});
   const inflight = useRef<Set<string>>(new Set());
   const month = dateKey.slice(0, 7);
@@ -72,14 +75,14 @@ export default function AttendancePage() {
 
   const clearPending = (id: string) => setPending((p) => { const n = { ...p }; delete n[id]; return n; });
 
-  async function setStatus(emp: any, status: Status, note?: string) {
+  async function setStatus(emp: any, status: Status, note?: string, quiet = false): Promise<boolean> {
     const id = String(emp._id);
-    if (inflight.current.has(id)) return;
+    if (inflight.current.has(id)) return false;
     inflight.current.add(id);
     const rec = dayRecords.get(id);
     setPending((p) => ({ ...p, [id]: status })); // tampil seketika (optimistic)
-    try { await save({ id: rec?._id, employeeId: emp._id, dateKey, status, note: note ?? rec?.note }); }
-    catch (e) { notify(e instanceof Error ? e.message : "Gagal menyimpan absensi"); }
+    try { await save({ id: rec?._id, employeeId: emp._id, dateKey, status, note: note ?? rec?.note }); return true; }
+    catch (e) { if (!quiet) notify(e instanceof Error ? e.message : "Gagal menyimpan absensi"); return false; }
     finally { inflight.current.delete(id); clearPending(id); }
   }
 
@@ -98,38 +101,46 @@ export default function AttendancePage() {
     const targets = list.filter((e) => !statusOf(String(e._id)));
     if (!targets.length) return notify("Semua karyawan pada daftar ini sudah terisi.", "success");
     if (!(await askConfirm(`Tandai ${targets.length} karyawan yang belum terisi sebagai Hadir pada ${parse(dateKey).toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" })}?`, { confirmLabel: "Tandai hadir", danger: false }))) return;
-    const results = await Promise.allSettled(targets.map((e) => setStatus(e, "present")));
-    const failed = results.filter((r) => r.status === "rejected").length;
-    if (failed) notify(`${failed} karyawan gagal disimpan.`);
+    let failed = 0, next = 0;
+    await Promise.all(Array.from({ length: Math.min(6, targets.length) }, async () => {
+      while (next < targets.length) { const emp = targets[next++]; if (!(await setStatus(emp, "present", undefined, true))) failed++; }
+    }));
+    if (failed) notify(`${failed} dari ${targets.length} karyawan gagal disimpan. Coba lagi untuk sisanya.`);
+    else notify(`${targets.length} karyawan ditandai hadir.`, "success");
   }
 
   const historyRows = useMemo(() => ((records as any[] | undefined) ?? [])
-    .filter((r) => !q || r.employee?.fullName.toLowerCase().includes(q) || r.employee?.nip.toLowerCase().includes(q))
-    .sort((a, b) => (a.dateKey < b.dateKey ? 1 : a.dateKey > b.dateKey ? -1 : (a.employee?.fullName ?? "").localeCompare(b.employee?.fullName ?? ""))), [records, q]);
+    .filter((r) => (!hStatus || r.status === hStatus) && (!q || r.employee?.fullName.toLowerCase().includes(q) || r.employee?.nip.toLowerCase().includes(q)))
+    .sort((a, b) => (a.dateKey < b.dateKey ? 1 : a.dateKey > b.dateKey ? -1 : (a.employee?.fullName ?? "").localeCompare(b.employee?.fullName ?? ""))), [records, q, hStatus]);
+
+  async function removeRecord(r: any) {
+    if (!(await askConfirm("Hapus catatan absensi ini?"))) return;
+    try { await del({ id: r._id }); } catch (e) { notify(e instanceof Error ? e.message : "Gagal menghapus"); }
+  }
+  const historyCols: Column<any>[] = [
+    { key: "date", header: "Tanggal", value: (r) => r.dateKey, width: 120 },
+    { key: "nip", header: "NIP", value: (r) => r.employee?.nip, width: 110 },
+    { key: "name", header: "Karyawan", value: (r) => r.employee?.fullName, render: (r) => <b className="cell-strong">{r.employee?.fullName}</b> },
+    { key: "status", header: "Status", value: (r) => LABEL[r.status as Status], render: (r) => <span className={`status-text ${r.status === "present" ? "ok" : r.status === "alpha" ? "off" : "info"}`}>{LABEL[r.status as Status]}</span> },
+    { key: "note", header: "Keterangan", value: (r) => r.note },
+    { key: "act", header: "", sortable: false, noExport: true, width: 56, render: (r) => <button className="table-action danger" aria-label="Hapus catatan" onClick={() => removeRecord(r)}><Trash2 size={13} /></button> },
+  ];
 
   const chips: { key: Filter; label: string }[] = [{ key: "all", label: "Semua" }, { key: "none", label: "Belum diisi" }, ...STATUSES];
 
   return (
-    <main className="content">
-      <div className="page-heading">
-        <div>
-          <div className="eyebrow">TRANSAKSI</div>
-          <h1>Input Absensi</h1>
-          <p className="subtitle">Pilih tanggal, cari karyawan, lalu klik status kehadiran. Perubahan langsung tersimpan.</p>
-        </div>
-      </div>
-
+    <main className="content flush">
       <div className="att-tabs" role="tablist">
         <button role="tab" aria-selected={tab === "daily"} className={tab === "daily" ? "on" : ""} onClick={() => setTab("daily")}>Input harian</button>
         <button role="tab" aria-selected={tab === "history"} className={tab === "history" ? "on" : ""} onClick={() => setTab("history")}>Riwayat bulanan</button>
       </div>
 
-      <section className="panel">
+      <section className="panel att-panel">
         <div className="att-toolbar">
-          <div className="search-box">
-            <Search size={15} />
-            <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Cari nama, NIP, atau jabatan…" aria-label="Cari karyawan" />
+          <div className="search-box dense">
+            <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Cari nama, NIP, atau jabatan" aria-label="Cari karyawan" />
             {search && <button type="button" aria-label="Hapus pencarian" onClick={() => setSearch("")}><X size={14} /></button>}
+            <Search size={16} />
           </div>
           {tab === "daily" ? (
             <>
@@ -138,11 +149,16 @@ export default function AttendancePage() {
                 <input type="date" value={dateKey} onChange={(e) => e.target.value && setDateKey(e.target.value)} aria-label="Tanggal absensi" />
                 <button type="button" aria-label="Hari berikutnya" onClick={() => setDateKey(shiftDay(dateKey, 1))}><ChevronRight size={16} /></button>
               </div>
-              <button type="button" className="ghost-button" onClick={() => setDateKey(keyOf(new Date()))}>Hari ini</button>
-              <button type="button" className="primary-button" onClick={markAllPresent} disabled={loading} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><CheckCheck size={15} /> Tandai belum terisi = Hadir</button>
+              <button type="button" className="tool-btn wide" onClick={() => setDateKey(keyOf(new Date()))}>Hari ini</button>
+              <button type="button" className="save-btn" onClick={markAllPresent} disabled={loading}><CheckCheck size={16} /> Tandai belum terisi = Hadir</button>
             </>
           ) : (
-            <label className="month-picker"><CalendarDays size={14} /><input type="month" value={month} onChange={(e) => e.target.value && setDateKey(`${e.target.value}-01`)} /></label>
+            <>
+              <label className="month-picker" title="Bulan"><span className="mp-label">Bulan:</span><input type="month" value={month} onChange={(e) => e.target.value && setDateKey(`${e.target.value}-01`)} aria-label="Bulan" /></label>
+              <FilterChip label="Status" value={hStatus} onChange={setHStatus} options={[{ value: "", label: "Semua" }, ...STATUSES.map((x) => ({ value: x.key, label: x.label }))]} />
+              <button type="button" className="tool-btn wide" disabled={!historyRows.length} onClick={() => exportCsv(`absensi-${month}.csv`, historyCols, historyRows)}>Ekspor</button>
+              <span className="count-pill" title="Jumlah catatan">{historyRows.length.toLocaleString("id-ID")}</span>
+            </>
           )}
         </div>
 
@@ -196,22 +212,7 @@ export default function AttendancePage() {
             {!loading && list.length > 0 && <p className="att-count" style={{ marginTop: 12 }}>Menampilkan {list.length} dari {counts.all} karyawan aktif</p>}
           </>
         ) : (
-          <div className="table-wrap">
-            <table>
-              <thead><tr><th>TANGGAL</th><th>NIP</th><th>KARYAWAN</th><th>STATUS</th><th>KETERANGAN</th><th>AKSI</th></tr></thead>
-              <tbody>
-                {historyRows.map((r: any) => (
-                  <tr key={r._id}>
-                    <td>{r.dateKey}</td><td>{r.employee?.nip}</td><td>{r.employee?.fullName}</td>
-                    <td>{LABEL[r.status as Status]}</td><td>{r.note || "—"}</td>
-                    <td><button className="table-action danger" aria-label="Hapus catatan" onClick={async () => { if (await askConfirm("Hapus catatan absensi ini?")) try { await del({ id: r._id }); } catch (e) { notify(e instanceof Error ? e.message : "Gagal menghapus"); } }}><Trash2 size={13} /></button></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            {records === undefined && <TableSkeleton rows={6} cols={6} />}
-            {records !== undefined && historyRows.length === 0 && <div className="empty-state">Belum ada catatan absensi pada bulan ini.</div>}
-          </div>
+          <DataTable columns={historyCols} rows={records === undefined ? undefined : historyRows} rowKey={(r: any) => String(r._id)} emptyText="Belum ada catatan absensi pada bulan ini." />
         )}
       </section>
     </main>

@@ -103,7 +103,11 @@ export const fillMonth = mutation({
     const holidayByDate = new Map(holidayRows.filter((h) => h.dateKey.startsWith(month)).map((h) => [h.dateKey, h]));
     const employees = (await ctx.db.query("employees").withIndex("by_company_active", (q) => q.eq("companyId", companyId).eq("isActive", true)).collect()).filter((e) => e.departmentId === departmentId);
     const days = monthDays(month);
-    let created = 0, skipped = 0, compensated = 0, lockedDays = 0;
+    // Perubahan jadwal manual (per bagian atau pengecualian karyawan; edit di Jadwal atau impor Excel) mengalahkan pola rotasi dan aturan libur diumumkan.
+    const overrideRows = await ctx.db.query("scheduleOverrides").withIndex("by_company_date", (q: any) => q.eq("companyId", companyId).gte("dateKey", `${month}-01`).lte("dateKey", `${month}-31`)).collect();
+    const deptOverride = new Map<string, string>(), empOverride = new Map<string, string>();
+    for (const o of overrideRows as any[]) { if (o.employeeId) empOverride.set(`${o.employeeId}|${o.dateKey}`, o.code); else if (o.departmentId === departmentId) deptOverride.set(o.dateKey, o.code); }
+    let created = 0, skipped = 0, compensated = 0, lockedDays = 0, overridden = 0;
     const warnings: string[] = [];
     const now = Date.now();
     for (const e of employees) {
@@ -121,8 +125,11 @@ export const fillMonth = mutation({
         if (locked.some((p: any) => t >= p.startDate && t <= p.endDate)) { lockedDays++; continue; }
         const holiday = holidayByDate.get(dateKey);
         let code: string;
-        const scheduledOff = slotFor(dept.pattern, dept.group, dateKey) === "L";
-        if (holiday && holiday.isAnnouncedOff === true && holiday.isWorkingDayOverride !== true && !scheduledOff) {
+        const manual = empOverride.get(`${e._id}|${dateKey}`) ?? deptOverride.get(dateKey); // pengecualian karyawan menang atas perubahan bagian
+        const scheduledOff = manual ? false : slotFor(dept.pattern, dept.group, dateKey) === "L"; // perubahan manual tidak butuh grup pola
+        if (manual) {
+          code = manual; overridden++;
+        } else if (holiday && holiday.isAnnouncedOff === true && holiday.isWorkingDayOverride !== true && !scheduledOff) {
           const comp = compensateAnnouncedOff(subject, dateKey, { menstrualUsedThisMonth: chUsed, annualBalance: annual });
           if (comp) {
             code = comp; compensated++;
@@ -138,8 +145,8 @@ export const fillMonth = mutation({
         created++;
       }
     }
-    await audit(ctx, companyId, userId, "attendance.filled", "attendance", `Isi massal ${month} bagian ${dept.code}: ${created} dibuat, ${skipped} sudah ada, ${compensated} kompensasi libur diumumkan`);
-    return { employees: employees.length, created, skipped, compensated, lockedDays, warnings: warnings.slice(0, 20) };
+    await audit(ctx, companyId, userId, "attendance.filled", "attendance", `Isi massal ${month} bagian ${dept.code}: ${created} dibuat, ${skipped} sudah ada, ${compensated} kompensasi libur diumumkan, ${overridden} dari jadwal manual`);
+    return { employees: employees.length, created, skipped, compensated, overridden, lockedDays, warnings: warnings.slice(0, 20) };
   },
 });
 

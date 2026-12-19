@@ -85,6 +85,14 @@ export default defineSchema({
     note: v.optional(v.string()), verifiedBy: v.optional(v.id("users")),
     code: v.optional(v.string()), // kode absensi pabrik; status tetap diisi untuk kompatibilitas payroll
   }).index("by_company_date", ["companyId","dateKey"]).index("by_employee_date", ["employeeId","dateKey"]),
+  // Perubahan jadwal manual. Hanya selisih terhadap jadwal otomatis (pola rotasi + hari libur) yang disimpan.
+  // Tingkat bagian (departmentId terisi) berlaku untuk semua karyawan bagian itu; tingkat karyawan (employeeId terisi)
+  // adalah pengecualian dan menang atas tingkat bagian. Tepat satu dari keduanya terisi.
+  scheduleOverrides: defineTable({
+    ...tenant, dateKey: v.string(), code: v.string(),
+    departmentId: v.optional(v.id("departments")), employeeId: v.optional(v.id("employees")),
+    updatedBy: v.optional(v.id("users")),
+  }).index("by_company_date", ["companyId","dateKey"]).index("by_department_date", ["departmentId","dateKey"]).index("by_employee_date", ["employeeId","dateKey"]),
   // Buku besar saldo cuti tahunan: saldo awal, perolehan per semester, dan koreksi manual.
   leaveLedger: defineTable({
     ...tenant, employeeId: v.id("employees"),

@@ -67,6 +67,7 @@ export const deleteDepartment = mutation({
     if (!row || row.companyId !== companyId) throw new Error("NOT_FOUND");
     const linked = await ctx.db.query("employees").withIndex("by_company_nip", (q) => q.eq("companyId", companyId)).filter((q) => q.eq(q.field("departmentId"), id)).first();
     if (linked) throw new Error("Bagian masih dipakai karyawan; nonaktifkan saja");
+    for (const so of await ctx.db.query("scheduleOverrides").withIndex("by_department_date", (q) => q.eq("departmentId", id)).collect()) await ctx.db.delete(so._id);
     await ctx.db.delete(id);
     await audit(ctx, companyId, userId, "department.deleted", "department", String(id), `Bagian ${row.code} dihapus`);
   },
